@@ -70,6 +70,7 @@ struct Config {
     enforce_http: bool,
     happy_eyeballs_timeout: Option<Duration>,
     tcp_keepalive_config: TcpKeepaliveConfig,
+    mark: Option<u32>,
     local_address_ipv4: Option<Ipv4Addr>,
     local_address_ipv6: Option<Ipv6Addr>,
     nodelay: bool,
@@ -173,6 +174,7 @@ impl<R> HttpConnector<R> {
                 enforce_http: true,
                 happy_eyeballs_timeout: Some(Duration::from_millis(300)),
                 tcp_keepalive_config: TcpKeepaliveConfig::default(),
+                mark: None,
                 local_address_ipv4: None,
                 local_address_ipv6: None,
                 nodelay: false,
@@ -215,6 +217,15 @@ impl<R> HttpConnector<R> {
     #[inline]
     pub fn set_keepalive_retries(&mut self, retries: Option<u32>) {
         self.config_mut().tcp_keepalive_config.retries = retries;
+    }
+
+    /// Set that all sockets have `SO_MARK` set to the supplied value `mark`.
+    ///
+    /// Default is `None`.
+    #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+    #[inline]
+    pub fn set_mark(&mut self, mark: Option<u32>) {
+        self.config_mut().mark = mark;
     }
 
     /// Set that all sockets have `SO_NODELAY` set to the supplied value `nodelay`.
@@ -718,6 +729,13 @@ fn connect(
     }
 
     #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+    if let Some(mark) = &config.mark {
+        socket
+            .set_mark(*mark)
+            .map_err(ConnectError::m("set socket mark error"))?;
+    }
+
+    #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
     // That this only works for some socket types, particularly AF_INET sockets.
     if let Some(interface) = &config.interface {
         socket
@@ -1111,6 +1129,7 @@ mod tests {
                         local_address_ipv6: None,
                         connect_timeout: None,
                         tcp_keepalive_config: TcpKeepaliveConfig::default(),
+                        mark: None,
                         happy_eyeballs_timeout: Some(fallback_timeout),
                         nodelay: false,
                         reuse_address: false,
